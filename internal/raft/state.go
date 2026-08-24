@@ -46,14 +46,7 @@ func (s NodeState) String() string {
 // 64-bit aligned on 32-bit platforms (guaranteed by the Go specification for
 // values at the start of an allocation).
 type raftState struct {
-	// currentTerm is the latest term this node has seen (persisted before responding).
-	currentTerm uint64
-	// commitIndex is the highest log index known to be committed (volatile).
-	commitIndex uint64
-	// lastApplied is the highest log index applied to the state machine (volatile).
-	lastApplied uint64
-	// state stores the current NodeState cast to uint32 for atomic operations.
-	state uint32
+	role atomic.Pointer[RoleSnapshot]
 }
 
 // getState returns the current NodeState via an atomic load.
