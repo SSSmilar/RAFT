@@ -198,3 +198,14 @@ func (n *Node) becomeLeaderLocked() {
 	
 	n.goFunc(n.runHeartbeatLoop)
 }
+func packRole(term uint64, state NodeState) uint64 {
+	localTerm := term << 8
+	localTerm = localTerm | uint64(state)
+	return localTerm
+}
+
+func unpackRole(packed uint64) (uint64, NodeState) {
+	localTerm := packed >> 8
+	localNodeState :=  packed & 0xFF
+	return localTerm, NodeState(localNodeState)
+}
