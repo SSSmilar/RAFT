@@ -188,8 +188,9 @@ func (n *Node) handleVoteResponse(ev Event) {
 
 	if ev.ReqVoteResp.VoteGranted == true {
 		n.votesGranted++
-	} else if n.votesGranted >= int32((len(n.peers)+1/2)+1) {
-		n.becomeLeader()
+		if n.votesGranted >= ((len(n.peers)+1)/2)+1 {
+			n.becomeLeader()
+		}
 		return
 	}
 	return
@@ -207,15 +208,16 @@ func lastLogIndex(log []storage.LogEntry) uint64 {
 // TODO(Шаг 2.3 — Состояние лидера): инициализировать nextIndex/matchIndex
 // для каждого пира: nextIndex[peer] = последний индекс лога + 1, matchIndex[peer] = 0.
 // Хранить их в полях Node под n.mu (НЕ заводить отдельный мьютекс — Danger Zone #3).
-func (n *Node) becomeLeaderLocked() {
+func (n *Node) becomeLeader() {
 
 	for i, _ := range n.peers {
-		n.nextIndex[i] = uint64(len(n.log)) + 1
+		n.nextIndex[i] = lastLogIndex(n.log) + 1
 		n.matchIndex[i] = 0
 	}
 	n.setState(Leader)
-	
-	n.goFunc(n.runHeartbeatLoop)
+
+	n.heartbeatTicker.Reset(n.config.HeartbeatInterval)
+	n.broadcastAppendEntries()
 }
 func packRole(term uint64, state NodeState) uint64 {
 	localTerm := term << 8
@@ -225,6 +227,6 @@ func packRole(term uint64, state NodeState) uint64 {
 
 func unpackRole(packed uint64) (uint64, NodeState) {
 	localTerm := packed >> 8
-	localNodeState :=  packed & 0xFF
+	localNodeState := packed & 0xFF
 	return localTerm, NodeState(localNodeState)
 }
