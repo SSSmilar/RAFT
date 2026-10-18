@@ -136,38 +136,41 @@ func (n *Node) solicitVotes(peer transport.ServerID, args RequestVoteArgs) {
 // becomeCandidate increments the term and transitions the node to Candidate state.
 // Callers MUST NOT hold n.mu when calling this method.
 
-func (n *Node) becomeCandidate() {
+func (n *Node) startElection() {
 	var lastLogTerm uint64
 	var lastLogIndex uint64
 	n.setCurrentTerm(n.getCurrentTerm() + 1)
 	n.setState(Candidate)
-	n.mu.Lock()
+
 	if len(n.log) > 0 {
 		lastEntry := n.log[len(n.log)-1]
 		lastLogTerm = lastEntry.Term
 		lastLogIndex = lastEntry.Index
 	}
 	n.votedFor = n.localID
-	n.mu.Unlock()
-	if err := n.store.Set([]byte("votedFor"), []byte(n.localID)); err != nil {
-		panic(fmt.Errorf("failed to persist votedFor: %v", err))
+	votedFor := n.votedFor
+	n.votesGranted = 1
+
+	term := n.getCurrentTerm()
+
+	if err := n.persistTermAndVote(votedFor, term); err != nil {
+		panic(fmt.Errorf("become candidate: %w", err))
 	}
-	termsBytes := make([]byte, 8)
-	binary.LittleEndian.PutUint64(termsBytes, n.getCurrentTerm())
-	if err := n.store.Set([]byte("currentTerm"), termsBytes); err != nil {
-		panic(fmt.Errorf("failed to persist currentTerm: %v", err))
-	}
+
 	requestVoteArgs := RequestVoteArgs{
-		Term:         n.getCurrentTerm(),
+		Term:         term,
 		CandidateID:  n.localID,
 		LastLogIndex: lastLogIndex,
 		LastLogTerm:  lastLogTerm,
 	}
-	var votes int32 = 1
+	if len(n.peers) == 0 {
+		n.becomeLeader()
+		return
+	}
 	for _, peer := range n.peers {
 		localPeer := peer
 		n.goFunc(func() {
-			n.solicitVotes(localPeer, requestVoteArgs, &votes)
+			n.solicitVotes(localPeer, requestVoteArgs)
 		})
 	}
 }
