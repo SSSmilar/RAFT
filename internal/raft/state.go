@@ -69,23 +69,23 @@ func (rs *raftState) getCurrentTerm() uint64 {
 }
 
 // setCurrentTerm atomically updates the current term.
-func (rs *raftState) setCurrentTerm(term uint64) {
-	atomic.StoreUint64(&rs.currentTerm, term)
-}
 
-// getCommitIndex returns the commit index via an atomic load.
-func (rs *raftState) getCommitIndex() uint64 {
-	return atomic.LoadUint64(&rs.commitIndex)
+func (rs *raftState) setStateAndTerm(state NodeState, term uint64) {
+	rs.stateAndTerm.Store(packRole(term, state))
 }
+func (n *Node) persistTermAndVote(votedFor transport.ServerID, term uint64) error {
+	if err := n.persist("votedFor", []byte(votedFor)); err != nil {
+		return err
+	}
 
-// setCommitIndex atomically updates the commit index.
-func (rs *raftState) setCommitIndex(index uint64) {
-	atomic.StoreUint64(&rs.commitIndex, index)
-}
+	termBytes := make([]byte, 8)
+	binary.LittleEndian.PutUint64(termBytes, term)
 
-// getLastApplied returns the last-applied index via an atomic load.
-func (rs *raftState) getLastApplied() uint64 {
-	return atomic.LoadUint64(&rs.lastApplied)
+	if err := n.persist("currentTerm", termBytes); err != nil {
+		return err
+	}
+
+	return nil
 }
 
 // setLastApplied atomically updates the last-applied index.
