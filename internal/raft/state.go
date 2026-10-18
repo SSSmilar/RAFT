@@ -201,6 +201,12 @@ func (n *Node) handleVoteResponse(ev Event) {
 	}
 	return
 }
+func lastLogIndex(log []storage.LogEntry) uint64 {
+	if len(log) == 0 {
+		return 0
+	}
+	return log[len(log)-1].Index
+}
 
 // becomeLeader transitions the node to Leader state.
 // Callers MUST NOT hold n.mu when calling this method.
