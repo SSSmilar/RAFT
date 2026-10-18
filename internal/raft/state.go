@@ -52,8 +52,15 @@ func (rs *raftState) getState() NodeState {
 }
 
 // setState atomically updates the NodeState.
-func (rs *raftState) setState(s NodeState) {
-	atomic.StoreUint32(&rs.state, uint32(s))
+func (rs *raftState) setState(state NodeState) {
+	term := rs.getCurrentTerm()
+	rs.stateAndTerm.Store(packRole(term, state))
+}
+
+func (rs *raftState) setCurrentTerm(term uint64) {
+	state := rs.getState()
+	rs.stateAndTerm.Store(packRole(term, state))
+
 }
 
 // getCurrentTerm returns the current term via an atomic load.
