@@ -48,7 +48,8 @@ type raftState struct {
 
 // getState returns the current NodeState via an atomic load.
 func (rs *raftState) getState() NodeState {
-	return NodeState(atomic.LoadUint32(&rs.state))
+	_, state := unpackRole(rs.stateAndTerm.Load())
+	return state
 }
 
 // setState atomically updates the NodeState.
@@ -65,7 +66,8 @@ func (rs *raftState) setCurrentTerm(term uint64) {
 
 // getCurrentTerm returns the current term via an atomic load.
 func (rs *raftState) getCurrentTerm() uint64 {
-	return atomic.LoadUint64(&rs.currentTerm)
+	term, _ := unpackRole(rs.stateAndTerm.Load())
+	return term
 }
 
 // setCurrentTerm atomically updates the current term.
@@ -109,12 +111,8 @@ func (n *Node) becomeFollower(term uint64) {
 	if err := n.store.Set([]byte("currentTerm"), termsBytes); err != nil {
 		panic(fmt.Errorf("failed to persist currentTerm: %v", err))
 	}
-	select {
-	case n.electionResetCh <- struct{}{}:
-	default: // already pending; timer will see the reset.
-	}
 }
-func (n *Node) solicitVotes(peer transport.ServerID, args RequestVoteArgs, votes *int32) {
+func (n *Node) solicitVotes(peer transport.ServerID, args RequestVoteArgs) {
 	ctx, cancelContext := context.WithTimeout(context.Background(), time.Millisecond*50)
 	defer cancelContext()
 	resp, err := n.trans.RequestVote(ctx, transport.ServerAddress(peer), args)
@@ -127,24 +125,13 @@ func (n *Node) solicitVotes(peer transport.ServerID, args RequestVoteArgs, votes
 		slog.Error("received unexpected response type from peer:", peer, " response: ", resp)
 		return
 	}
-	if reply.Term > n.getCurrentTerm() {
-		n.becomeFollower(reply.Term)
-		return
+
+	answer := Event{
+		Type:        EvRequestVoteResp,
+		ReqVoteResp: reply,
+		SentTerm:    args.Term,
 	}
-	if reply.VoteGranted {
-		newVotes := atomic.AddInt32(votes, 1)
-		quorum := int32(len(n.peers)+1)/2 + 1
-		if newVotes == quorum {
-			n.mu.Lock()
-			if n.getState() != Candidate || n.getCurrentTerm() != args.Term {
-				n.mu.Unlock()
-				return
-			}
-			n.becomeLeaderLocked()
-			n.mu.Unlock()
-			
-		}
-	}
+	n.sendEvent(answer)
 }
 
 // becomeCandidate increments the term and transitions the node to Candidate state.
