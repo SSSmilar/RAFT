@@ -181,6 +181,26 @@ func (n *Node) becomeCandidate() {
 		})
 	}
 }
+func (n *Node) handleVoteResponse(ev Event) {
+	state := n.getState()
+	currentTrem := n.getCurrentTerm()
+
+	if state != Candidate || ev.SentTerm != currentTrem {
+		return
+	}
+	if ev.ReqVoteResp.Term > currentTrem {
+		n.becomeFollower(ev.ReqVoteResp.Term)
+		return
+	}
+
+	if ev.ReqVoteResp.VoteGranted == true {
+		n.votesGranted++
+	} else if n.votesGranted >= int32((len(n.peers)+1/2)+1) {
+		n.becomeLeader()
+		return
+	}
+	return
+}
 
 // becomeLeader transitions the node to Leader state.
 // Callers MUST NOT hold n.mu when calling this method.
