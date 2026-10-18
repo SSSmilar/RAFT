@@ -90,9 +90,11 @@ func (n *Node) persistTermAndVote(votedFor transport.ServerID, term uint64) erro
 	return nil
 }
 
-// setLastApplied atomically updates the last-applied index.
-func (rs *raftState) setLastApplied(index uint64) {
-	atomic.StoreUint64(&rs.lastApplied, index)
+func (n *Node) persist(key string, value []byte) error {
+	if err := n.store.Set([]byte(key), value); err != nil {
+		return fmt.Errorf("persist %q: %w", key, err)
+	}
+	return nil
 }
 
 // becomeFollower transitions the node to Follower state for the given term.
@@ -100,16 +102,13 @@ func (rs *raftState) setLastApplied(index uint64) {
 func (n *Node) becomeFollower(term uint64) {
 	n.setCurrentTerm(term)
 	n.setState(Follower)
-	n.mu.Lock()
+	n.heartbeatTicker.Stop()
+	n.resetElectionTimer()
 	n.votedFor = ""
-	n.mu.Unlock()
-	if err := n.store.Set([]byte("votedFor"), []byte("")); err != nil {
-		panic(fmt.Errorf("failed to persist votedFor: %v", err))
-	}
-	termsBytes := make([]byte, 8)
-	binary.LittleEndian.PutUint64(termsBytes, n.getCurrentTerm())
-	if err := n.store.Set([]byte("currentTerm"), termsBytes); err != nil {
-		panic(fmt.Errorf("failed to persist currentTerm: %v", err))
+	votedFor := n.votedFor
+
+	if err := n.persistTermAndVote(votedFor, term); err != nil {
+		panic(fmt.Errorf("become follower: %w", err))
 	}
 }
 func (n *Node) solicitVotes(peer transport.ServerID, args RequestVoteArgs) {
