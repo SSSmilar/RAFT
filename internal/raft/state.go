@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/anrey/raft/internal/storage"
 	"github.com/anrey/raft/internal/transport"
 )
 
@@ -41,12 +42,8 @@ func (s NodeState) String() string {
 	}
 }
 
-// raftState holds all fields that must be accessed atomically.
-// It MUST be the first field embedded in Node so that its uint64 members are
-// 64-bit aligned on 32-bit platforms (guaranteed by the Go specification for
-// values at the start of an allocation).
 type raftState struct {
-	role atomic.Pointer[RoleSnapshot]
+	stateAndTerm atomic.Uint64
 }
 
 // getState returns the current NodeState via an atomic load.
